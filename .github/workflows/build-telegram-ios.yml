@@ -20,7 +20,9 @@ jobs:
 
       - name: Clone official Telegram-iOS
         run: |
-          git clone --depth 1 --recurse-submodules --shallow-submodules \
+          # release-13.2: последний тег, который собирается на Xcode 26.x.
+          # В 13.5 появились API iOS 27.1 (UIView.reservedRegions), их нет в SDK 26.
+          git clone --branch release-13.2 --depth 1 --recurse-submodules --shallow-submodules \
             https://github.com/TelegramMessenger/Telegram-iOS.git tg
 
       - name: Select Xcode

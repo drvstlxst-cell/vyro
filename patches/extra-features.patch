@@ -1,8 +1,8 @@
 diff --git a/build-system/Make/Make.py b/build-system/Make/Make.py
-index 2c266a1a..649f3146 100644
+index 08b05aef..00a6159a 100644
 --- a/build-system/Make/Make.py
 +++ b/build-system/Make/Make.py
-@@ -50,6 +50,7 @@ class BazelCommandLine:
+@@ -48,6 +48,7 @@ class BazelCommandLine:
          self.show_actions = False
          self.enable_sandbox = False
          self.disable_provisioning_profiles = False
@@ -10,7 +10,7 @@ index 2c266a1a..649f3146 100644
          self.profile_swift = False
          self.embed_watch_app = False
          self.watch_api_id = None
-@@ -145,6 +146,9 @@ class BazelCommandLine:
+@@ -143,6 +144,9 @@ class BazelCommandLine:
      def set_disable_provisioning_profiles(self):
          self.disable_provisioning_profiles = True
  
@@ -20,7 +20,7 @@ index 2c266a1a..649f3146 100644
      def set_profile_swift(self, value):
          self.profile_swift = value
  
-@@ -310,6 +314,9 @@ class BazelCommandLine:
+@@ -304,6 +308,9 @@ class BazelCommandLine:
          if self.disable_provisioning_profiles:
              combined_arguments += ['--//Telegram:disableProvisioningProfiles']
  
@@ -30,7 +30,7 @@ index 2c266a1a..649f3146 100644
          combined_arguments += self.common_args
          combined_arguments += self.common_build_args
          combined_arguments += self.get_define_arguments()
-@@ -651,6 +658,10 @@ def build(bazel, arguments):
+@@ -634,6 +641,10 @@ def build(bazel, arguments):
      )
  
      bazel_command_line.set_configuration(arguments.configuration)
@@ -41,7 +41,7 @@ index 2c266a1a..649f3146 100644
      if arguments.embedWatchApp:
          if arguments.configuration in ('debug_arm64', 'release_arm64'):
              if arguments.watchApiId is None or arguments.watchApiHash is None:
-@@ -1105,6 +1116,18 @@ if __name__ == '__main__':
+@@ -1051,6 +1062,18 @@ if __name__ == '__main__':
          required=True,
          help='Build configuration'
      )
@@ -61,19 +61,50 @@ index 2c266a1a..649f3146 100644
          '--enableParallelSwiftmoduleGeneration',
          action='store_true',
 diff --git a/submodules/ChatListUI/Sources/ChatListControllerNode.swift b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
-index 12600a57..ea4df83c 100644
+index bc6825e3..31489e31 100644
 --- a/submodules/ChatListUI/Sources/ChatListControllerNode.swift
 +++ b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
-@@ -2749,6 +2749,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+@@ -2569,6 +2569,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
  }
  
- public func shouldDisplayStoriesInChatListHeader(storySubscriptions: EngineStorySubscriptions, isHidden: Bool) -> Bool {
+ func shouldDisplayStoriesInChatListHeader(storySubscriptions: EngineStorySubscriptions, isHidden: Bool) -> Bool {
 +    if ExtraFeaturesRuntime.current.hideStoriesRow {
 +        return false
 +    }
      if !storySubscriptions.items.isEmpty {
          return true
      }
+diff --git a/submodules/Display/Source/ReservedArea.swift b/submodules/Display/Source/ReservedArea.swift
+index 3fb1a990..471c7ca4 100644
+--- a/submodules/Display/Source/ReservedArea.swift
++++ b/submodules/Display/Source/ReservedArea.swift
+@@ -160,9 +160,8 @@ var iPhoneDuoSystemReportIsSettled: Bool {
+ /// The frames of the occlusion regions the system reports as active in `view` (iPhone Duo's status corner and its
+ /// camera), in the view's coordinates. Empty before iOS 27.1.
+ func activeOcclusionFrames(in view: UIView) -> [CGRect] {
+-    if #available(iOS 27.1, *) {
+-        return view.reservedRegions(kind: .occlusion).filter(\.isActive).map(\.frame)
+-    }
++    // MOD: сборка идёт на Xcode 26.x, где UIView.reservedRegions ещё нет.
++    // На этих SDK система не отдаёт occlusion-регионы, поэтому пустой список.
+     return []
+ }
+ 
+diff --git a/submodules/Display/Source/WindowContent.swift b/submodules/Display/Source/WindowContent.swift
+index f56fd301..870d35a9 100644
+--- a/submodules/Display/Source/WindowContent.swift
++++ b/submodules/Display/Source/WindowContent.swift
+@@ -292,9 +292,7 @@ public final class WindowHostView {
+     /// Multi-display devices only: the fold while the system reports it active, in `eventView`
+     /// coordinates. Nil before iOS 27.1.
+     fileprivate var activeDivision: CGRect? {
+-        if #available(iOS 27.1, *) {
+-            return self.eventView.reservedRegions(kind: .division).first(where: \.isActive)?.frame
+-        }
++        // MOD: UIView.reservedRegions доступен только с Xcode 27 / iOS 27.1.
+         return nil
+     }
+     
 diff --git a/submodules/SettingsUI/Sources/ExtraFeaturesController.swift b/submodules/SettingsUI/Sources/ExtraFeaturesController.swift
 new file mode 100644
 index 00000000..581bb56e
@@ -374,7 +405,7 @@ index 00000000..581bb56e
 +    return ItemListController(context: context, state: signal)
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/PresentationData.swift b/submodules/TelegramPresentationData/Sources/PresentationData.swift
-index 48fb69ed..a8ee4ca3 100644
+index 97e348d0..9bf83084 100644
 --- a/submodules/TelegramPresentationData/Sources/PresentationData.swift
 +++ b/submodules/TelegramPresentationData/Sources/PresentationData.swift
 @@ -130,6 +130,14 @@ public final class PresentationData: Equatable {
@@ -392,7 +423,7 @@ index 48fb69ed..a8ee4ca3 100644
      
      public static func ==(lhs: PresentationData, rhs: PresentationData) -> Bool {
          return lhs.strings === rhs.strings && lhs.theme === rhs.theme && lhs.autoNightModeTriggered == rhs.autoNightModeTriggered && lhs.chatWallpaper == rhs.chatWallpaper && lhs.chatFontSize == rhs.chatFontSize && lhs.chatBubbleCorners == rhs.chatBubbleCorners && lhs.listsFontSize == rhs.listsFontSize && lhs.dateTimeFormat == rhs.dateTimeFormat && lhs.reduceMotion == rhs.reduceMotion && lhs.largeEmoji == rhs.largeEmoji
-@@ -755,7 +763,7 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
+@@ -740,7 +748,7 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
      }
  }
  
@@ -401,7 +432,7 @@ index 48fb69ed..a8ee4ca3 100644
      return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle)
      |> mapToSignal { sharedData, systemUserInterfaceStyle -> Signal<PresentationData, NoError> in
          let themeSettings: PresentationThemeSettings
-@@ -893,6 +901,43 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
+@@ -878,6 +886,43 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
      }
  }
  
@@ -459,10 +490,10 @@ index bf71cb20..d5444eab 100644
          dateText = "         "
      }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa5..bfdfe017 100644
+index 463ab663..48bf2711 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-@@ -179,6 +179,7 @@ enum PeerInfoSettingsSection {
+@@ -176,6 +176,7 @@ enum PeerInfoSettingsSection {
      case passwordSetup
      case dataAndStorage
      case appearance
@@ -471,10 +502,10 @@ index 939eafa5..bfdfe017 100644
      case stickers
      case premium
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
-index fc2a50f5..3ce04e8e 100644
+index bb413618..77ff6210 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
-@@ -156,6 +156,8 @@ extension PeerInfoScreenNode {
+@@ -153,6 +153,8 @@ extension PeerInfoScreenNode {
              push(dataAndStorageController(context: self.context))
          case .appearance:
              push(themeSettingsController(context: self.context))
@@ -484,10 +515,10 @@ index fc2a50f5..3ce04e8e 100644
              push(LocalizationListController(context: self.context))
          case .premium:
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
-index db6637da..77a051e4 100644
+index 8e3f9d25..e58cc5cb 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
-@@ -280,6 +280,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
+@@ -271,6 +271,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
          interaction.openSettings(.appearance)
      }))
      
@@ -614,21 +645,21 @@ index 00000000..5e9fd17b
 +    }
 +}
 diff --git a/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift b/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift
-index fc967109..defa9776 100644
+index 5a4cad30..4525acd5 100644
 --- a/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift
 +++ b/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift
-@@ -85,6 +85,7 @@ private enum ApplicationSpecificSharedDataKeyValues: Int32 {
+@@ -67,6 +67,7 @@ private enum ApplicationSpecificSharedDataKeyValues: Int32 {
+     case updateSettings = 21
+     case chatSettings = 22
      case newsFeedSettings = 23
-     case companionSettings = 24
-     case speechRecognitionSettings = 25
-+    case extraFeaturesSettings = 26
++    case extraFeaturesSettings = 24
  }
  
  public struct ApplicationSpecificSharedDataKeys {
-@@ -114,6 +115,7 @@ public struct ApplicationSpecificSharedDataKeys {
+@@ -94,6 +95,7 @@ public struct ApplicationSpecificSharedDataKeys {
+     public static let updateSettings: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificSharedDataKeyValues.updateSettings.rawValue)
+     public static let chatSettings: EngineDataBuffer = applicationSpecificPreferencesKey(ApplicationSpecificSharedDataKeyValues.chatSettings.rawValue)
      public static let newsFeedSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.newsFeedSettings.rawValue)
-     public static let companionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.companionSettings.rawValue)
-     public static let speechRecognitionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.speechRecognitionSettings.rawValue)
 +    public static let extraFeaturesSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.extraFeaturesSettings.rawValue)
  }
  
