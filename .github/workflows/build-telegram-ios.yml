@@ -44,15 +44,19 @@ jobs:
         working-directory: tg
         run: |
           if [ -z "$TG_API_ID" ] || [ -z "$TG_API_HASH" ]; then
-            echo "::error::Секреты TG_API_ID / TG_API_HASH не заданы (my.telegram.org/apps)"
-            exit 1
+            echo "::warning::TG_API_ID / TG_API_HASH не заданы — собираю с плейсхолдером. Для рабочей авторизации добавьте секреты с my.telegram.org/apps."
+            BUILD_API_ID=1
+            BUILD_API_HASH=00000000000000000000000000000000
+          else
+            BUILD_API_ID="$TG_API_ID"
+            BUILD_API_HASH="$TG_API_HASH"
           fi
           SUFFIX=$(openssl rand -hex 6)
           cat > ../config.json <<JSON
           {
             "bundle_id": "com.fork${SUFFIX}.Telegram",
-            "api_id": "${TG_API_ID}",
-            "api_hash": "${TG_API_HASH}",
+            "api_id": "${BUILD_API_ID}",
+            "api_hash": "${BUILD_API_HASH}",
             "team_id": "0000000000",
             "is_internal_build": true,
             "is_appstore_build": false,
