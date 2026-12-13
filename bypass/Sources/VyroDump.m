@@ -117,6 +117,41 @@ static void vyroRun(void) {
 
     vyroAppend([NSString stringWithFormat:@"##### dump done: classes=%ld swizzled=%ld\n", (long)matched, (long)swizzled]);
     os_log_with_type(OS_LOG_DEFAULT, OS_LOG_TYPE_DEFAULT, "[VyroDump] classes=%ld swizzled=%ld", (long)matched, (long)swizzled);
+
+    // Копируем дамп в буфер обмена: файл из песочницы на неджейлбрейкнутом
+    // устройстве достать нечем, а буфер доступен через любое приложение.
+    NSString *dump = [NSString stringWithContentsOfFile:vyroDumpPath() encoding:NSUTF8StringEncoding error:nil];
+    if (dump.length > 0) {
+        [UIPasteboard general].string = dump;
+    }
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindow *window = nil;
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) {
+                continue;
+            }
+            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+                if (candidate.isKeyWindow) {
+                    window = candidate;
+                    break;
+                }
+            }
+        }
+        UIViewController *root = window.rootViewController;
+        if (root == nil) {
+            return;
+        }
+        while (root.presentedViewController != nil) {
+            root = root.presentedViewController;
+        }
+        NSString *text = [NSString stringWithFormat:
+            @"Дамп собран.\nКлассов: %ld, включено флагов: %ld.\n\nТекст уже в буфере обмена — вставь в Заметки и пришли.\n\nРазмер: %lu символов.",
+            (long)matched, (long)swizzled, (unsigned long)dump.length];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VyroDump" message:text preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Ок" style:UIAlertActionStyleDefault handler:nil]];
+        [root presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 __attribute__((constructor))
