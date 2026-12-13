@@ -1,3 +1,29 @@
+diff --git a/build-system/Make/Make.py b/build-system/Make/Make.py
+index 2c266a1a..e6cf8867 100644
+--- a/build-system/Make/Make.py
++++ b/build-system/Make/Make.py
+@@ -651,6 +651,8 @@ def build(bazel, arguments):
+     )
+ 
+     bazel_command_line.set_configuration(arguments.configuration)
++    if arguments.disableProvisioningProfiles:
++        bazel_command_line.set_disable_provisioning_profiles()
+     if arguments.embedWatchApp:
+         if arguments.configuration in ('debug_arm64', 'release_arm64'):
+             if arguments.watchApiId is None or arguments.watchApiHash is None:
+@@ -1105,6 +1107,12 @@ if __name__ == '__main__':
+         required=True,
+         help='Build configuration'
+     )
++    buildParser.add_argument(
++        '--disableProvisioningProfiles',
++        action='store_true',
++        default=False,
++        help='Build without provisioning profiles (unsigned CI builds).',
++    )
+     buildParser.add_argument(
+         '--enableParallelSwiftmoduleGeneration',
+         action='store_true',
 diff --git a/submodules/ChatListUI/Sources/ChatListControllerNode.swift b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
 index 12600a57..ea4df83c 100644
 --- a/submodules/ChatListUI/Sources/ChatListControllerNode.swift

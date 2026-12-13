@@ -80,6 +80,7 @@ jobs:
             build \
             --configurationPath=../config.json \
             --codesigningInformationPath=build-system/fake-codesigning \
+            --disableProvisioningProfiles \
             --buildNumber=100001 \
             --configuration=release_arm64
 
