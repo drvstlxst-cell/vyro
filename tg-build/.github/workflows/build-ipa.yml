@@ -1,0 +1,72 @@
+name: Build unsigned Telegram iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26   # смените на самый новый macOS-раннер, доступный в GitHub
+    timeout-minutes: 360
+    steps:
+      - name: Checkout this repo (patch lives here)
+        uses: actions/checkout@v4
+
+      - name: Clone official Telegram-iOS
+        run: |
+          git clone --recurse-submodules https://github.com/TelegramMessenger/Telegram-iOS.git tg
+          cd tg
+          git apply --3way ../patches/telegram-ios-extra-features.patch
+
+      - name: Prepare configuration
+        working-directory: tg
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          ID=$(openssl rand -hex 8)
+          cat > ../config.json <<JSON
+          {
+            "bundle_id": "org.${ID}.Telegram",
+            "api_id": "${TG_API_ID}",
+            "api_hash": "${TG_API_HASH}",
+            "team_id": "0000000000",
+            "is_internal_build": "true",
+            "is_appstore_build": "false",
+            "appstore_id": "0",
+            "app_specific_url_scheme": "tg",
+            "premium_iap_product_id": "",
+            "enable_siri": false,
+            "enable_icloud": false
+          }
+          JSON
+          sed -i '' 's/^ *//' ../config.json || true
+
+      - name: Show Xcode versions
+        run: |
+          xcodebuild -version
+          ls /Applications | grep -i xcode || true
+          cat tg/versions.json
+
+      - name: Build IPA (fake codesigning)
+        working-directory: tg
+        run: |
+          python3 build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath=../config.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --disableProvisioningProfiles \
+            --buildNumber=100001 \
+            --configuration=release_arm64
+
+      - name: Collect IPA
+        run: |
+          mkdir -p out
+          find tg -name "*.ipa" -not -path "*/node_modules/*" -exec cp {} out/ \;
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-unsigned-ipa
+          path: out/*.ipa

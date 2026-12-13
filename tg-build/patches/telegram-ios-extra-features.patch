@@ -1,0 +1,405 @@
+diff --git a/submodules/ChatListUI/Sources/ChatListControllerNode.swift b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+index 12600a57..ea4df83c 100644
+--- a/submodules/ChatListUI/Sources/ChatListControllerNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+@@ -2749,6 +2749,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+ }
+ 
+ public func shouldDisplayStoriesInChatListHeader(storySubscriptions: EngineStorySubscriptions, isHidden: Bool) -> Bool {
++    if ExtraFeaturesRuntime.current.hideStoriesRow {
++        return false
++    }
+     if !storySubscriptions.items.isEmpty {
+         return true
+     }
+diff --git a/submodules/SettingsUI/Sources/ExtraFeaturesController.swift b/submodules/SettingsUI/Sources/ExtraFeaturesController.swift
+new file mode 100644
+index 00000000..79abdbc4
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/ExtraFeaturesController.swift
+@@ -0,0 +1,186 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import TelegramUIPreferences
++import ItemListUI
++import PresentationDataUtils
++import AccountContext
++
++private final class ExtraFeaturesArguments {
++    let update: ((ExtraFeaturesSettings) -> ExtraFeaturesSettings) -> Void
++    let reset: () -> Void
++
++    init(update: @escaping ((ExtraFeaturesSettings) -> ExtraFeaturesSettings) -> Void, reset: @escaping () -> Void) {
++        self.update = update
++        self.reset = reset
++    }
++}
++
++private enum ExtraFeaturesSection: Int32 {
++    case master
++    case chats
++    case messages
++    case demo
++}
++
++private enum ExtraFeaturesEntry: ItemListNodeEntry {
++    case masterHeader
++    case master(Bool)
++    case masterInfo
++
++    case chatsHeader
++    case hideStories(Bool)
++    case compactChatList(Bool)
++
++    case messagesHeader
++    case customCorners(Bool)
++    case cornerRadius(Int32, Bool)
++    case messageSeconds(Bool)
++
++    case demoHeader
++    case demoBadge(Bool)
++    case reset
++
++    var section: ItemListSectionId {
++        switch self {
++        case .masterHeader, .master, .masterInfo:
++            return ExtraFeaturesSection.master.rawValue
++        case .chatsHeader, .hideStories, .compactChatList:
++            return ExtraFeaturesSection.chats.rawValue
++        case .messagesHeader, .customCorners, .cornerRadius, .messageSeconds:
++            return ExtraFeaturesSection.messages.rawValue
++        case .demoHeader, .demoBadge, .reset:
++            return ExtraFeaturesSection.demo.rawValue
++        }
++    }
++
++    var stableId: Int32 {
++        switch self {
++        case .masterHeader: return 0
++        case .master: return 1
++        case .masterInfo: return 2
++        case .chatsHeader: return 10
++        case .hideStories: return 11
++        case .compactChatList: return 12
++        case .messagesHeader: return 20
++        case .customCorners: return 21
++        case .cornerRadius: return 22
++        case .messageSeconds: return 23
++        case .demoHeader: return 30
++        case .demoBadge: return 31
++        case .reset: return 32
++        }
++    }
++
++    static func ==(lhs: ExtraFeaturesEntry, rhs: ExtraFeaturesEntry) -> Bool {
++        switch (lhs, rhs) {
++        case let (.master(a), .master(b)): return a == b
++        case let (.hideStories(a), .hideStories(b)): return a == b
++        case let (.compactChatList(a), .compactChatList(b)): return a == b
++        case let (.customCorners(a), .customCorners(b)): return a == b
++        case let (.cornerRadius(a, c), .cornerRadius(b, d)): return a == b && c == d
++        case let (.messageSeconds(a), .messageSeconds(b)): return a == b
++        case let (.demoBadge(a), .demoBadge(b)): return a == b
++        default: return lhs.stableId == rhs.stableId
++        }
++    }
++
++    static func <(lhs: ExtraFeaturesEntry, rhs: ExtraFeaturesEntry) -> Bool {
++        return lhs.stableId < rhs.stableId
++    }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        let arguments = arguments as! ExtraFeaturesArguments
++        switch self {
++        case .masterHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "ОБЩЕЕ", sectionId: self.section)
++        case let .master(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Дополнительные функции", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var s = $0; s.masterEnabled = value; return s }
++            })
++        case .masterInfo:
++            return ItemListTextItem(presentationData: presentationData, text: .plain("Все настройки хранятся только на этом устройстве и не отправляются на серверы Telegram. Выключатель отключает все функции разом."), sectionId: self.section)
++        case .chatsHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "СПИСОК ЧАТОВ", sectionId: self.section)
++        case let .hideStories(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Скрыть ряд историй", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var s = $0; s.hideStoriesRow = value; return s }
++            })
++        case let .compactChatList(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Компактный список чатов", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var s = $0; s.compactChatList = value; return s }
++            })
++        case .messagesHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "СООБЩЕНИЯ", sectionId: self.section)
++        case let .customCorners(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Свои углы пузырей", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var s = $0; s.customBubbleCorners = value; return s }
++            })
++        case let .cornerRadius(value, enabled):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Радиус углов", enabled: enabled, label: "\(value) pt", labelStyle: .text, sectionId: self.section, style: .blocks, action: {
++                let next: Int32 = value >= 24 ? 6 : value + 6
++                arguments.update { var s = $0; s.bubbleCornerRadius = next; return s }
++            })
++        case let .messageSeconds(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Секунды во времени сообщения", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var s = $0; s.showMessageSeconds = value; return s }
++            })
++        case .demoHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "DEMO И СБРОС", sectionId: self.section)
++        case let .demoBadge(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Метка DEMO у локальных изменений", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var s = $0; s.demoModeBadge = value; return s }
++            })
++        case .reset:
++            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Сбросить все дополнительные настройки", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
++                arguments.reset()
++            })
++        }
++    }
++}
++
++private func extraFeaturesEntries(settings: ExtraFeaturesSettings) -> [ExtraFeaturesEntry] {
++    var entries: [ExtraFeaturesEntry] = []
++    entries.append(.masterHeader)
++    entries.append(.master(settings.masterEnabled))
++    entries.append(.masterInfo)
++    entries.append(.chatsHeader)
++    entries.append(.hideStories(settings.hideStoriesRow))
++    entries.append(.compactChatList(settings.compactChatList))
++    entries.append(.messagesHeader)
++    entries.append(.customCorners(settings.customBubbleCorners))
++    entries.append(.cornerRadius(settings.bubbleCornerRadius, settings.customBubbleCorners))
++    entries.append(.messageSeconds(settings.showMessageSeconds))
++    entries.append(.demoHeader)
++    entries.append(.demoBadge(settings.demoModeBadge))
++    entries.append(.reset)
++    return entries
++}
++
++public func extraFeaturesController(context: AccountContext) -> ViewController {
++    let accountManager = context.sharedContext.accountManager
++    let arguments = ExtraFeaturesArguments(
++        update: { f in
++            let _ = updateExtraFeaturesSettingsInteractively(accountManager: accountManager, f).start()
++        },
++        reset: {
++            let _ = updateExtraFeaturesSettingsInteractively(accountManager: accountManager, { _ in ExtraFeaturesSettings.defaultSettings }).start()
++        }
++    )
++
++    let signal = combineLatest(queue: .mainQueue(),
++        context.sharedContext.presentationData,
++        accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.extraFeaturesSettings])
++    )
++    |> map { presentationData, sharedData -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.extraFeaturesSettings]?.get(ExtraFeaturesSettings.self) ?? ExtraFeaturesSettings.defaultSettings
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Доп. функции"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: extraFeaturesEntries(settings: settings), style: .blocks, animateChanges: true)
++        return (controllerState, (listState, arguments))
++    }
++
++    return ItemListController(context: context, state: signal)
++}
+diff --git a/submodules/TelegramPresentationData/Sources/PresentationData.swift b/submodules/TelegramPresentationData/Sources/PresentationData.swift
+index 48fb69ed..8fea2bac 100644
+--- a/submodules/TelegramPresentationData/Sources/PresentationData.swift
++++ b/submodules/TelegramPresentationData/Sources/PresentationData.swift
+@@ -755,7 +755,29 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
+     }
+ }
+ 
++private func applyExtraFeatures(_ presentationData: PresentationData, _ extra: ExtraFeaturesSettings?) -> PresentationData {
++    guard let extra = extra, extra.masterEnabled, extra.customBubbleCorners else {
++        return presentationData
++    }
++    var corners = presentationData.chatBubbleCorners
++    corners.mainRadius = CGFloat(extra.bubbleCornerRadius)
++    corners.auxiliaryRadius = max(2.0, CGFloat(extra.bubbleCornerRadius) / 3.0)
++    return presentationData.withChatBubbleCorners(corners)
++}
++
+ public func updatedPresentationData(accountManager: AccountManager<TelegramAccountManagerTypes>, applicationInForeground: Signal<Bool, NoError>, systemUserInterfaceStyle: Signal<WindowUserInterfaceStyle, NoError>) -> Signal<PresentationData, NoError> {
++    return combineLatest(
++        updatedBasePresentationData(accountManager: accountManager, applicationInForeground: applicationInForeground, systemUserInterfaceStyle: systemUserInterfaceStyle),
++        accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.extraFeaturesSettings])
++    )
++    |> map { presentationData, sharedData -> PresentationData in
++        let extra = sharedData.entries[ApplicationSpecificSharedDataKeys.extraFeaturesSettings]?.get(ExtraFeaturesSettings.self)
++        ExtraFeaturesRuntime.update(extra)
++        return applyExtraFeatures(presentationData, extra)
++    }
++}
++
++private func updatedBasePresentationData(accountManager: AccountManager<TelegramAccountManagerTypes>, applicationInForeground: Signal<Bool, NoError>, systemUserInterfaceStyle: Signal<WindowUserInterfaceStyle, NoError>) -> Signal<PresentationData, NoError> {
+     return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle)
+     |> mapToSignal { sharedData, systemUserInterfaceStyle -> Signal<PresentationData, NoError> in
+         let themeSettings: PresentationThemeSettings
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+index bf71cb20..d5444eab 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+@@ -163,7 +163,7 @@ public func stringForMessageTimestampStatus(
+         timestamp = orignalDate
+     }
+     
+-    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
++    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: ExtraFeaturesRuntime.current.showMessageSeconds)
+     if timestamp == scheduleWhenOnlineTimestamp {
+         dateText = "         "
+     }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+index 939eafa5..bfdfe017 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -179,6 +179,7 @@ enum PeerInfoSettingsSection {
+     case passwordSetup
+     case dataAndStorage
+     case appearance
++    case extraFeatures
+     case language
+     case stickers
+     case premium
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
+index fc2a50f5..7536a0e3 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
+@@ -156,6 +156,8 @@ extension PeerInfoScreenNode {
+             push(dataAndStorageController(context: self.context))
+         case .appearance:
+             push(themeSettingsController(context: self.context))
++        case .extraFeatures:
++            push(extraFeaturesController(context: self.context))
+         case .language:
+             push(LocalizationListController(context: self.context))
+         case .premium:
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
+index db6637da..449853ba 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
+@@ -279,6 +279,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
+     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 3, text: presentationData.strings.Settings_Appearance, icon: PresentationResourcesSettings.appearance, action: {
+         interaction.openSettings(.appearance)
+     }))
++    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 30, text: "Дополнительные функции", icon: PresentationResourcesSettings.appearance, action: {
++        interaction.openSettings(.extraFeatures)
++    }))
+     
+     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 6, label: .text(data.isPowerSavingEnabled == true ? presentationData.strings.Settings_PowerSavingOn : presentationData.strings.Settings_PowerSavingOff), text: presentationData.strings.Settings_PowerSaving, icon: PresentationResourcesSettings.powerSaving, action: {
+         interaction.openSettings(.powerSaving)
+diff --git a/submodules/TelegramUIPreferences/Sources/ExtraFeaturesSettings.swift b/submodules/TelegramUIPreferences/Sources/ExtraFeaturesSettings.swift
+new file mode 100644
+index 00000000..32de622b
+--- /dev/null
++++ b/submodules/TelegramUIPreferences/Sources/ExtraFeaturesSettings.swift
+@@ -0,0 +1,87 @@
++import Foundation
++import TelegramCore
++import SwiftSignalKit
++
++/// Local-only settings of the "Extra Features" section. Nothing here is sent to Telegram servers.
++public struct ExtraFeaturesSettings: Codable, Equatable {
++    public var masterEnabled: Bool
++    public var hideStoriesRow: Bool
++    public var compactChatList: Bool
++    public var customBubbleCorners: Bool
++    public var bubbleCornerRadius: Int32
++    public var showMessageSeconds: Bool
++    public var accentColorRGB: Int32?
++    public var demoModeBadge: Bool
++
++    public static var defaultSettings: ExtraFeaturesSettings {
++        return ExtraFeaturesSettings(masterEnabled: true, hideStoriesRow: false, compactChatList: false, customBubbleCorners: false, bubbleCornerRadius: 17, showMessageSeconds: false, accentColorRGB: nil, demoModeBadge: true)
++    }
++
++    public init(masterEnabled: Bool, hideStoriesRow: Bool, compactChatList: Bool, customBubbleCorners: Bool, bubbleCornerRadius: Int32, showMessageSeconds: Bool, accentColorRGB: Int32?, demoModeBadge: Bool) {
++        self.masterEnabled = masterEnabled
++        self.hideStoriesRow = hideStoriesRow
++        self.compactChatList = compactChatList
++        self.customBubbleCorners = customBubbleCorners
++        self.bubbleCornerRadius = bubbleCornerRadius
++        self.showMessageSeconds = showMessageSeconds
++        self.accentColorRGB = accentColorRGB
++        self.demoModeBadge = demoModeBadge
++    }
++
++    public init(from decoder: Decoder) throws {
++        let c = try decoder.container(keyedBy: StringCodingKey.self)
++        let d = ExtraFeaturesSettings.defaultSettings
++        self.masterEnabled = (try c.decodeIfPresent(Int32.self, forKey: "master")).flatMap { $0 != 0 } ?? d.masterEnabled
++        self.hideStoriesRow = (try c.decodeIfPresent(Int32.self, forKey: "hideStories")).flatMap { $0 != 0 } ?? d.hideStoriesRow
++        self.compactChatList = (try c.decodeIfPresent(Int32.self, forKey: "compact")).flatMap { $0 != 0 } ?? d.compactChatList
++        self.customBubbleCorners = (try c.decodeIfPresent(Int32.self, forKey: "customCorners")).flatMap { $0 != 0 } ?? d.customBubbleCorners
++        self.bubbleCornerRadius = try c.decodeIfPresent(Int32.self, forKey: "cornerRadius") ?? d.bubbleCornerRadius
++        self.showMessageSeconds = (try c.decodeIfPresent(Int32.self, forKey: "seconds")).flatMap { $0 != 0 } ?? d.showMessageSeconds
++        self.accentColorRGB = try c.decodeIfPresent(Int32.self, forKey: "accent")
++        self.demoModeBadge = (try c.decodeIfPresent(Int32.self, forKey: "demoBadge")).flatMap { $0 != 0 } ?? d.demoModeBadge
++    }
++
++    public func encode(to encoder: Encoder) throws {
++        var c = encoder.container(keyedBy: StringCodingKey.self)
++        try c.encode((self.masterEnabled ? 1 : 0) as Int32, forKey: "master")
++        try c.encode((self.hideStoriesRow ? 1 : 0) as Int32, forKey: "hideStories")
++        try c.encode((self.compactChatList ? 1 : 0) as Int32, forKey: "compact")
++        try c.encode((self.customBubbleCorners ? 1 : 0) as Int32, forKey: "customCorners")
++        try c.encode(self.bubbleCornerRadius, forKey: "cornerRadius")
++        try c.encode((self.showMessageSeconds ? 1 : 0) as Int32, forKey: "seconds")
++        try c.encodeIfPresent(self.accentColorRGB, forKey: "accent")
++        try c.encode((self.demoModeBadge ? 1 : 0) as Int32, forKey: "demoBadge")
++    }
++}
++
++public func updateExtraFeaturesSettingsInteractively(accountManager: AccountManager<TelegramAccountManagerTypes>, _ f: @escaping (ExtraFeaturesSettings) -> ExtraFeaturesSettings) -> Signal<Void, NoError> {
++    return accountManager.transaction { transaction -> Void in
++        transaction.updateSharedData(ApplicationSpecificSharedDataKeys.extraFeaturesSettings, { entry in
++            let current = entry?.get(ExtraFeaturesSettings.self) ?? ExtraFeaturesSettings.defaultSettings
++            return SharedPreferencesEntry(f(current))
++        })
++    }
++}
++
++/// Synchronous read access for UI code that cannot subscribe to shared data (formatters, list layouts).
++/// Updated from the presentation data pipeline whenever the stored settings change.
++public enum ExtraFeaturesRuntime {
++    private static let value = Atomic<ExtraFeaturesSettings>(value: ExtraFeaturesSettings.defaultSettings)
++
++    public static func update(_ settings: ExtraFeaturesSettings?) {
++        let settings = settings ?? ExtraFeaturesSettings.defaultSettings
++        let _ = value.swap(settings)
++    }
++
++    /// Effective settings: all switches read as off when the master switch is off.
++    public static var current: ExtraFeaturesSettings {
++        var settings = value.with { $0 }
++        if !settings.masterEnabled {
++            settings.hideStoriesRow = false
++            settings.compactChatList = false
++            settings.customBubbleCorners = false
++            settings.showMessageSeconds = false
++        }
++        return settings
++    }
++}
+diff --git a/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift b/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift
+index fc967109..defa9776 100644
+--- a/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift
++++ b/submodules/TelegramUIPreferences/Sources/PostboxKeys.swift
+@@ -85,6 +85,7 @@ private enum ApplicationSpecificSharedDataKeyValues: Int32 {
+     case newsFeedSettings = 23
+     case companionSettings = 24
+     case speechRecognitionSettings = 25
++    case extraFeaturesSettings = 26
+ }
+ 
+ public struct ApplicationSpecificSharedDataKeys {
+@@ -114,6 +115,7 @@ public struct ApplicationSpecificSharedDataKeys {
+     public static let newsFeedSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.newsFeedSettings.rawValue)
+     public static let companionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.companionSettings.rawValue)
+     public static let speechRecognitionSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.speechRecognitionSettings.rawValue)
++    public static let extraFeaturesSettings: EngineDataBuffer = applicationSpecificSharedDataKey(ApplicationSpecificSharedDataKeyValues.extraFeaturesSettings.rawValue)
+ }
+ 
+ private enum ApplicationSpecificItemCacheCollectionIdValues: Int8 {
