@@ -7,9 +7,23 @@
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
+#include <mach/mach.h>
+#include <mach/vm_map.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+
+static int vyro_make_writable(void *address, size_t size) {
+    long pageSize = sysconf(_SC_PAGESIZE);
+    if (pageSize <= 0) {
+        pageSize = 4096;
+    }
+    uintptr_t start = (uintptr_t)address & ~((uintptr_t)pageSize - 1);
+    uintptr_t end = ((uintptr_t)address + size + (uintptr_t)pageSize - 1) & ~((uintptr_t)pageSize - 1);
+    kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)start, (vm_size_t)(end - start), false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+    return kr == KERN_SUCCESS;
+}
 
 #if __LP64__
 typedef struct mach_header_64 vyro_mach_header;
@@ -82,6 +96,12 @@ static int vyro_rebind_in_image(const struct mach_header *header, const char *sy
                 const uint32_t *indirect = (const uint32_t *)((intptr_t)linkedit->vmaddr + slide + dysymtab->indirectsymoff);
                 void **pointers = (void **)((intptr_t)sect->addr + slide);
                 size_t count = sect->size / sizeof(void *);
+                if (count == 0) {
+                    continue;
+                }
+                if (!vyro_make_writable(pointers, sect->size)) {
+                    continue;
+                }
                 for (size_t p = 0; p < count; p++) {
                     uint32_t symIndex = indirect[sect->reserved1 + p];
                     if ((symIndex & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) != 0) {

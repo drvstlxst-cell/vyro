@@ -27,6 +27,27 @@ static os_log_t vyroLog(void) {
 
 #define VYRO_LOG(fmt, ...) os_log(vyroLog(), "[Vyro] " fmt, ##__VA_ARGS__)
 
+/// Пишет строку в tmp/vyro-bypass.log — видно даже без Xcode.
+static void vyroTrace(NSString *line) {
+    static NSString *path;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"vyro-bypass.log"];
+        [[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil];
+    });
+    NSString *entry = [NSString stringWithFormat:@"%@ %@\n", [NSDate date], line];
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (handle == nil) {
+        return;
+    }
+    @try {
+        [handle seekToEndOfFile];
+        [handle writeData:[entry dataUsingEncoding:NSUTF8StringEncoding]];
+        [handle closeFile];
+    } @catch (__unused NSException *exception) {
+    }
+}
+
 #pragma mark - Подмена геттеров активации
 
 static BOOL vyro_yes(id self, SEL _cmd) {
@@ -176,9 +197,13 @@ static void vyroPatchSignatureCheck(void) {
 __attribute__((constructor))
 static void vyroInitialize(void) {
     @autoreleasepool {
+        vyroTrace(@"constructor: dylib loaded");
         VYRO_LOG("VyroBypass загружен (pid %d)", getpid());
+        vyroTrace(@"step: activation classes");
         vyroPatchActivationClasses();
+        vyroTrace(@"step: signature check");
         vyroPatchSignatureCheck();
+        vyroTrace(@"done");
         VYRO_LOG("готово");
     }
 }
