@@ -140,23 +140,48 @@ static void vyroRebind(void) {
 - (void)stopLoading {}
 @end
 
-static void vyroShowAlert(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIWindow *window = nil;
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) { continue; }
-            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
-                if (candidate.isKeyWindow) { window = candidate; break; }
+static void vyroPublish(void) {
+    NSString *text = gLog.length > 0 ? gLog : @"(лог пуст)";
+    [UIPasteboard generalPasteboard].string = text;
+    NSLog(@"[Vyro2] clipboard updated, %lu chars", (unsigned long)text.length);
+}
+
+static UIWindow *vyroKeyWindow(void) {
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+        for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+            if (candidate.isKeyWindow) {
+                return candidate;
             }
         }
-        UIViewController *root = window.rootViewController;
-        if (root == nil) { return; }
-        while (root.presentedViewController != nil) { root = root.presentedViewController; }
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return [UIApplication sharedApplication].keyWindow;
+#pragma clang diagnostic pop
+}
+
+static void vyroShowAlert(void) {
+    vyroPublish();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *root = vyroKeyWindow().rootViewController;
+        if (root == nil) {
+            NSLog(@"[Vyro2] нет rootViewController, лог только в буфере");
+            return;
+        }
+        while (root.presentedViewController != nil) {
+            root = root.presentedViewController;
+        }
         NSString *text = gLog.length > 0 ? gLog : @"(лог пуст)";
-        [UIPasteboard generalPasteboard].string = text;
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VyroStage2" message:[NSString stringWithFormat:@"Лог скопирован в буфер (%lu символов).\n\n%@", (unsigned long)text.length, [text substringToIndex:MIN(text.length, 600)]] preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VyroStage2" message:[NSString stringWithFormat:@"Лог скопирован в буфер (%lu символов).\n\n%@", (unsigned long)text.length, [text substringToIndex:MIN(text.length, 500)]] preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"Ок" style:UIAlertActionStyleDefault handler:nil]];
-        [root presentViewController:alert animated:YES completion:nil];
+        @try {
+            [root presentViewController:alert animated:YES completion:nil];
+        } @catch (NSException *exception) {
+            NSLog(@"[Vyro2] alert error: %@", exception);
+        }
     });
 }
 
@@ -164,9 +189,11 @@ __attribute__((constructor))
 static void vyroStage2Main(void) {
     @autoreleasepool {
         vyroSay(@"constructor pid=%d", getpid());
+        vyroPublish();
         [NSURLProtocol registerClass:[VyroURLProtocol class]];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             @try { vyroRebind(); } @catch (NSException *e) { vyroSay(@"exception %@", e); }
+            vyroPublish();
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 vyroShowAlert();
             });
