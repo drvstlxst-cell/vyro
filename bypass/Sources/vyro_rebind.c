@@ -36,6 +36,7 @@ static int vyro_rebind_in_image(const struct mach_header *header, const char *sy
     }
 
     const struct symtab_command *symtab = NULL;
+    const struct dysymtab_command *dysymtab = NULL;
     const vyro_segment_command *linkedit = NULL;
     const vyro_segment_command *firstSegment = NULL;
 
@@ -44,6 +45,8 @@ static int vyro_rebind_in_image(const struct mach_header *header, const char *sy
         const struct load_command *lc = (const struct load_command *)cursor;
         if (lc->cmd == LC_SYMTAB) {
             symtab = (const struct symtab_command *)lc;
+        } else if (lc->cmd == LC_DYSYMTAB) {
+            dysymtab = (const struct dysymtab_command *)lc;
         } else if (lc->cmd == LC_SEGMENT_64) {
             const vyro_segment_command *seg = (const vyro_segment_command *)lc;
             if (strcmp(seg->segname, "__LINKEDIT") == 0) {
@@ -56,7 +59,7 @@ static int vyro_rebind_in_image(const struct mach_header *header, const char *sy
         cursor += lc->cmdsize;
     }
 
-    if (symtab == NULL || linkedit == NULL || firstSegment == NULL) {
+    if (symtab == NULL || dysymtab == NULL || linkedit == NULL || firstSegment == NULL) {
         return 0;
     }
 
@@ -76,7 +79,7 @@ static int vyro_rebind_in_image(const struct mach_header *header, const char *sy
                 if (type != S_LAZY_SYMBOL_POINTERS && type != S_NON_LAZY_SYMBOL_POINTERS) {
                     continue;
                 }
-                const uint32_t *indirect = (const uint32_t *)((intptr_t)linkedit->vmaddr + slide + symtab->indirectsymoff);
+                const uint32_t *indirect = (const uint32_t *)((intptr_t)linkedit->vmaddr + slide + dysymtab->indirectsymoff);
                 void **pointers = (void **)((intptr_t)sect->addr + slide);
                 size_t count = sect->size / sizeof(void *);
                 for (size_t p = 0; p < count; p++) {
