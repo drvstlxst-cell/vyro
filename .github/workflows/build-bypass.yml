@@ -68,6 +68,19 @@ jobs:
             -framework UIKit \
             -o out/VyroDump.dylib \
             bypass/Sources/VyroDump.m
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=15.0 \
+            -isysroot "$SDK" \
+            -dynamiclib \
+            -fobjc-arc \
+            -O2 \
+            -install_name @executable_path/Frameworks/VyroStage2.dylib \
+            -framework Foundation \
+            -framework UIKit \
+            -framework Security \
+            -o out/VyroStage2.dylib \
+            bypass/Sources/VyroStage2.m
           ls -la out
           file out/*.dylib
 
