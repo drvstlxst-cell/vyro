@@ -177,8 +177,12 @@ static Boolean vyro_SecKeyVerifySignature(SecKeyRef key, CFStringRef algorithm, 
 }
 
 static void vyroPatchSignatureCheck(void) {
+#ifdef VYRO_NO_REBIND
+    VYRO_LOG("rebind отключён при сборке (VYRO_NO_REBIND)");
+#else
     int patched = vyro_rebind_symbol("SecKeyVerifySignature", (void *)vyro_SecKeyVerifySignature);
     VYRO_LOG("слотов SecKeyVerifySignature пропатчено: %d", patched);
+#endif
 }
 
 #pragma mark - Запуск

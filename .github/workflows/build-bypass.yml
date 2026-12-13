@@ -1,4 +1,4 @@
-﻿name: Build VyroBypass dylib
+name: Build VyroBypass dylib
 
 on:
   workflow_dispatch:
@@ -29,6 +29,20 @@ jobs:
             -framework Foundation \
             -framework Security \
             -o out/VyroBypass.dylib \
+            bypass/Sources/VyroBypass.m \
+            bypass/Sources/vyro_rebind.c
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=15.0 \
+            -isysroot "$SDK" \
+            -dynamiclib \
+            -fobjc-arc \
+            -O2 \
+            -DVYRO_NO_REBIND=1 \
+            -install_name @executable_path/Frameworks/VyroBypassLite.dylib \
+            -framework Foundation \
+            -framework Security \
+            -o out/VyroBypassLite.dylib \
             bypass/Sources/VyroBypass.m \
             bypass/Sources/vyro_rebind.c
           xcrun --sdk iphoneos clang \
