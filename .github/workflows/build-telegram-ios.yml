@@ -51,13 +51,14 @@ jobs:
             BUILD_API_ID="$TG_API_ID"
             BUILD_API_HASH="$TG_API_HASH"
           fi
-          SUFFIX=$(openssl rand -hex 6)
+          # Team/bundle берутся из build-system/fake-codesigning: профиль там
+          # C67CF9S4VU.ph.telegra.Telegraph, иначе Make.py не находит aps-environment.
           cat > ../config.json <<JSON
           {
-            "bundle_id": "com.fork${SUFFIX}.Telegram",
+            "bundle_id": "ph.telegra.Telegraph",
             "api_id": "${BUILD_API_ID}",
             "api_hash": "${BUILD_API_HASH}",
-            "team_id": "0000000000",
+            "team_id": "C67CF9S4VU",
             "is_internal_build": true,
             "is_appstore_build": false,
             "appstore_id": "0",
