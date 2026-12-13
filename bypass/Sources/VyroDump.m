@@ -123,7 +123,7 @@ static void vyroRun(void) {
     // устройстве достать нечем, а буфер доступен через любое приложение.
     NSString *dump = [NSString stringWithContentsOfFile:vyroDumpPath() encoding:NSUTF8StringEncoding error:nil];
     if (dump.length > 0) {
-        [UIPasteboard general].string = dump;
+        [UIPasteboard generalPasteboard].string = dump;
     }
 
     dispatch_async(dispatch_get_main_queue(), ^{
