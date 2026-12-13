@@ -1,0 +1,93 @@
+name: Build Telegram iOS fork (unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'patches/**'
+      - '.github/workflows/build-telegram-ios.yml'
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 360
+    env:
+      TG_API_ID: ${{ secrets.TG_API_ID }}
+      TG_API_HASH: ${{ secrets.TG_API_HASH }}
+    steps:
+      - name: Checkout fork repo
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i '^Xcode' || true
+          xcodebuild -version
+
+      - name: Clone official Telegram-iOS
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            https://github.com/TelegramMessenger/Telegram-iOS.git tg
+
+      - name: Cache Bazel
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-${{ runner.os }}-${{ hashFiles('patches/**') }}
+          restore-keys: bazel-${{ runner.os }}-
+
+      - name: Apply fork patch
+        working-directory: tg
+        run: |
+          git apply --verbose ../patches/extra-features.patch
+
+      - name: Write build configuration
+        working-directory: tg
+        run: |
+          if [ -z "$TG_API_ID" ] || [ -z "$TG_API_HASH" ]; then
+            echo "::error::Секреты TG_API_ID / TG_API_HASH не заданы (my.telegram.org/apps)"
+            exit 1
+          fi
+          SUFFIX=$(openssl rand -hex 6)
+          cat > ../config.json <<JSON
+          {
+            "bundle_id": "com.fork${SUFFIX}.Telegram",
+            "api_id": "${TG_API_ID}",
+            "api_hash": "${TG_API_HASH}",
+            "team_id": "0000000000",
+            "is_internal_build": true,
+            "is_appstore_build": false,
+            "appstore_id": "0",
+            "app_specific_url_scheme": "tg",
+            "premium_iap_product_id": "",
+            "enable_siri": false,
+            "enable_icloud": false
+          }
+          JSON
+
+      - name: Build unsigned IPA
+        working-directory: tg
+        run: |
+          python3 build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath=../config.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --disableProvisioningProfiles \
+            --buildNumber=100001 \
+            --configuration=release_arm64
+
+      - name: Collect IPA
+        run: |
+          mkdir -p out
+          find tg -name '*.ipa' -not -path '*/node_modules/*' -exec cp {} out/ \;
+          ls -la out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-fork-unsigned-ipa
+          path: |
+            out/*.ipa
+            config.json
+          if-no-files-found: error
