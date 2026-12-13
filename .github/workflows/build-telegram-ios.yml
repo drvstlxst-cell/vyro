@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 360
     env:
       TG_API_ID: ${{ secrets.TG_API_ID }}
@@ -21,6 +21,8 @@ jobs:
       - name: Select Xcode
         run: |
           ls /Applications | grep -i '^Xcode' || true
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$LATEST" ]; then sudo xcode-select -s "$LATEST"; fi
           xcodebuild -version
 
       - name: Clone official Telegram-iOS
