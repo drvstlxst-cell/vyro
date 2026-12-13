@@ -117,33 +117,22 @@ static void vyroProcessClass(Class cls) {
     for (unsigned int i = 0; i < count; i++) {
         SEL selector = method_getName(methods[i]);
         NSString *name = NSStringFromSelector(selector);
-        if ([yesSelectors containsObject:name]) {
-            method_setImplementation(methods[i], (IMP)vyro_yes);
-            VYRO_LOG("patched -%s on %s", sel_getName(selector), class_getName(cls));
-        } else if ([noSelectors containsObject:name]) {
-            method_setImplementation(methods[i], (IMP)vyro_no);
-            VYRO_LOG("patched -%s on %s", sel_getName(selector), class_getName(cls));
+        BOOL isYes = [yesSelectors containsObject:name];
+        BOOL isNo = [noSelectors containsObject:name];
+        if (!isYes && !isNo) {
+            continue;
         }
+        // Патчим только методы, возвращающие BOOL/char: иначе подмена IMP
+        // с другой сигнатурой ломает вызов.
+        const char *types = method_getTypeEncoding(methods[i]);
+        if (types == NULL || types[0] != 'c' && types[0] != 'B') {
+            VYRO_LOG("skip -%s (encoding %s)", sel_getName(selector), types ? types : "?");
+            continue;
+        }
+        method_setImplementation(methods[i], isYes ? (IMP)vyro_yes : (IMP)vyro_no);
+        VYRO_LOG("patched -%s on %s", sel_getName(selector), class_getName(cls));
     }
     free(methods);
-
-    // Свойства, объявленные как @objc, но не попавшие в список методов класса.
-    Class meta = object_getClass(cls);
-    if (meta != Nil) {
-        unsigned int metaCount = 0;
-        Method *metaMethods = class_copyMethodList(meta, &metaCount);
-        for (unsigned int i = 0; i < metaCount; i++) {
-            SEL selector = method_getName(metaMethods[i]);
-            NSString *name = NSStringFromSelector(selector);
-            if (![yesSelectors containsObject:name]) {
-                continue;
-            }
-            // Классовый геттер: подменяем через class_replaceMethod на метаклассе.
-            class_replaceMethod(meta, selector, (IMP)vyro_yes, method_getTypeEncoding(metaMethods[i]));
-            VYRO_LOG("patched +%s on metaclass %s", sel_getName(selector), class_getName(cls));
-        }
-        free(metaMethods);
-    }
 }
 
 /// Ищет все классы, чьё имя содержит VisualGram/Activation, и патчит их методы.
@@ -199,11 +188,18 @@ static void vyroInitialize(void) {
     @autoreleasepool {
         vyroTrace(@"constructor: dylib loaded");
         VYRO_LOG("VyroBypass загружен (pid %d)", getpid());
-        vyroTrace(@"step: activation classes");
-        vyroPatchActivationClasses();
-        vyroTrace(@"step: signature check");
-        vyroPatchSignatureCheck();
-        vyroTrace(@"done");
-        VYRO_LOG("готово");
+        // Патчи применяем после старта: если процесс упадёт сразу — виноват загрузчик,
+        // если через секунду — виноват патч.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            @try {
+                vyroTrace(@"step: activation classes");
+                vyroPatchActivationClasses();
+                vyroTrace(@"step: signature check");
+                vyroPatchSignatureCheck();
+                vyroTrace(@"done");
+            } @catch (NSException *exception) {
+                vyroTrace([NSString stringWithFormat:@"exception: %@", exception]);
+            }
+        });
     }
 }

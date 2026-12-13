@@ -1,4 +1,4 @@
-name: Build VyroBypass dylib
+﻿name: Build VyroBypass dylib
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
           mkdir -p out
           xcrun --sdk iphoneos clang \
             -arch arm64 \
-            -miphoneos-version-min=16.0 \
+            -miphoneos-version-min=15.0 \
             -isysroot "$SDK" \
             -dynamiclib \
             -fobjc-arc \
@@ -33,7 +33,7 @@ jobs:
             bypass/Sources/vyro_rebind.c
           xcrun --sdk iphoneos clang \
             -arch arm64 \
-            -miphoneos-version-min=16.0 \
+            -miphoneos-version-min=15.0 \
             -isysroot "$SDK" \
             -dynamiclib \
             -fobjc-arc \
