@@ -1,0 +1,41 @@
+name: Build VyroBypass dylib
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bypass/Sources/**'
+      - '.github/workflows/build-bypass.yml'
+
+jobs:
+  dylib:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build arm64 dylib
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p out
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=16.0 \
+            -isysroot "$SDK" \
+            -dynamiclib \
+            -fobjc-arc \
+            -O2 \
+            -install_name @executable_path/Frameworks/VyroBypass.dylib \
+            -framework Foundation \
+            -framework Security \
+            -o out/VyroBypass.dylib \
+            bypass/Sources/VyroBypass.m \
+            bypass/Sources/vyro_rebind.c
+          ls -la out
+          file out/VyroBypass.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VyroBypass-dylib
+          path: out/VyroBypass.dylib
+          if-no-files-found: error
