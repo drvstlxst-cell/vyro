@@ -6,6 +6,7 @@
 // и что подменять в финальной сборке.
 
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <os/log.h>
 #import <unistd.h>
