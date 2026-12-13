@@ -18,6 +18,11 @@ jobs:
       - name: Checkout fork repo
         uses: actions/checkout@v4
 
+      - name: Clone official Telegram-iOS
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            https://github.com/TelegramMessenger/Telegram-iOS.git tg
+
       - name: Select Xcode
         run: |
           ls /Applications | grep -i '^Xcode' || true
@@ -25,51 +30,85 @@ jobs:
           if [ -n "$LATEST" ]; then sudo xcode-select -s "$LATEST"; fi
           xcodebuild -version
 
-      - name: Clone official Telegram-iOS
-        run: |
-          git clone --depth 1 --recurse-submodules --shallow-submodules \
-            https://github.com/TelegramMessenger/Telegram-iOS.git tg
-
       - name: Cache Bazel
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-${{ runner.os }}-${{ hashFiles('patches/**') }}
+          key: bazel-${{ runner.os }}-v1
           restore-keys: bazel-${{ runner.os }}-
 
       - name: Apply fork patch
         working-directory: tg
-        run: |
-          git apply --verbose ../patches/extra-features.patch
+        run: git apply --verbose ../patches/extra-features.patch
 
-      - name: Write build configuration
+      - name: Prepare configuration and signing fixtures
         working-directory: tg
         run: |
           if [ -z "$TG_API_ID" ] || [ -z "$TG_API_HASH" ]; then
-            echo "::warning::TG_API_ID / TG_API_HASH не заданы — собираю с плейсхолдером. Для рабочей авторизации добавьте секреты с my.telegram.org/apps."
+            echo "::warning::TG_API_ID / TG_API_HASH не заданы — сборка с плейсхолдером."
             BUILD_API_ID=1
             BUILD_API_HASH=00000000000000000000000000000000
           else
             BUILD_API_ID="$TG_API_ID"
             BUILD_API_HASH="$TG_API_HASH"
           fi
-          # Team/bundle берутся из build-system/fake-codesigning: профиль там
-          # C67CF9S4VU.ph.telegra.Telegraph, иначе Make.py не находит aps-environment.
-          cat > ../config.json <<JSON
-          {
-            "bundle_id": "ph.telegra.Telegraph",
-            "api_id": "${BUILD_API_ID}",
-            "api_hash": "${BUILD_API_HASH}",
-            "team_id": "C67CF9S4VU",
-            "is_internal_build": true,
-            "is_appstore_build": false,
-            "appstore_id": "0",
-            "app_specific_url_scheme": "tg",
-            "premium_iap_product_id": "",
-            "enable_siri": false,
-            "enable_icloud": false
-          }
-          JSON
+
+          python3 - "$BUILD_API_ID" "$BUILD_API_HASH" <<'PY'
+          import json, sys
+          api_id, api_hash = sys.argv[1], sys.argv[2]
+          with open('build-system/appstore-configuration.json') as f:
+              cfg = json.load(f)
+          cfg['api_id'] = api_id
+          cfg['api_hash'] = api_hash
+          with open('../config.json', 'w') as f:
+              json.dump(cfg, f, indent=2)
+          print('bundle_id:', cfg['bundle_id'], 'team_id:', cfg['team_id'])
+          PY
+
+      - name: Refresh provisioning profiles
+        working-directory: tg
+        run: |
+          # Фейковые профили в апстриме просрочены (ExpirationDate в прошлом),
+          # а bazel читает их без проверки подписи — пересобираем пейлоад и
+          # подписываем своим одноразовым сертификатом.
+          SRC=build-system/fake-codesigning
+          OUT=build-input/fork-codesigning
+          rm -rf "$OUT"
+          mkdir -p "$OUT/certs" "$OUT/profiles"
+          cp "$SRC"/certs/* "$OUT/certs/"
+
+          openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -keyout "$OUT/signing.key" -out "$OUT/signing.crt" \
+            -subj "/CN=Telegram Fork Local Signing" >/dev/null 2>&1
+
+          python3 - "$SRC/profiles" "$OUT/profiles" "$OUT/signing.crt" "$OUT/signing.key" <<'PY'
+          import glob, os, plistlib, subprocess, sys, datetime
+          src, dst, crt, key = sys.argv[1:5]
+          future = datetime.datetime(2032, 1, 1, 0, 0, 0)
+          for path in sorted(glob.glob(os.path.join(src, '*.mobileprovision'))):
+              raw = subprocess.check_output([
+                  'openssl', 'smime', '-inform', 'der', '-verify', '-noverify',
+                  '-in', path
+              ])
+              data = plistlib.loads(raw)
+              data['ExpirationDate'] = future
+              payload = plistlib.dumps(data, fmt=plistlib.FMT_XML)
+              tmp = path + '.plist'
+              with open(tmp, 'wb') as f:
+                  f.write(payload)
+              out = os.path.join(dst, os.path.basename(path))
+              subprocess.check_call([
+                  'openssl', 'smime', '-sign', '-binary',
+                  '-in', tmp, '-signer', crt, '-inkey', key,
+                  '-outform', 'der', '-nodetach', '-out', out
+              ])
+              os.remove(tmp)
+              print('refreshed', os.path.basename(path))
+          PY
+
+      - name: Import signing certificates
+        working-directory: tg
+        run: python3 build-system/Make/ImportCertificates.py --path build-input/fork-codesigning/certs
 
       - name: Build unsigned IPA
         working-directory: tg
@@ -79,9 +118,7 @@ jobs:
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
             --configurationPath=../config.json \
-            --codesigningInformationPath=build-system/fake-codesigning \
-            --disableProvisioningProfiles \
-            --disableExtensions \
+            --codesigningInformationPath=build-input/fork-codesigning \
             --buildNumber=100001 \
             --configuration=release_arm64
 
