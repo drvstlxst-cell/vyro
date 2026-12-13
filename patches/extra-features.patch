@@ -76,10 +76,10 @@ index 12600a57..ea4df83c 100644
      }
 diff --git a/submodules/SettingsUI/Sources/ExtraFeaturesController.swift b/submodules/SettingsUI/Sources/ExtraFeaturesController.swift
 new file mode 100644
-index 00000000..98026817
+index 00000000..581bb56e
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/ExtraFeaturesController.swift
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,293 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -90,112 +90,138 @@ index 00000000..98026817
 +import ItemListUI
 +import AccountContext
 +
-+private final class ExtraFeaturesArguments {
++private final class ModSettingsArguments {
 +    let update: ((ExtraFeaturesSettings) -> ExtraFeaturesSettings) -> Void
 +    let reset: () -> Void
++    let exportSettings: () -> Void
++    let importSettings: () -> Void
 +
-+    init(update: @escaping ((ExtraFeaturesSettings) -> ExtraFeaturesSettings) -> Void, reset: @escaping () -> Void) {
++    init(update: @escaping ((ExtraFeaturesSettings) -> ExtraFeaturesSettings) -> Void, reset: @escaping () -> Void, exportSettings: @escaping () -> Void, importSettings: @escaping () -> Void) {
 +        self.update = update
 +        self.reset = reset
++        self.exportSettings = exportSettings
++        self.importSettings = importSettings
 +    }
 +}
 +
-+private enum ExtraFeaturesSection: Int32 {
-+    case master
++private enum ModSettingsSection: Int32 {
++    case general
++    case appearance
 +    case chats
 +    case messages
-+    case demo
++    case backup
++    case about
 +}
 +
-+private enum ExtraFeaturesEntry: ItemListNodeEntry {
-+    case masterHeader
++private enum ModSettingsEntry: ItemListNodeEntry {
++    case generalHeader
 +    case master(Bool)
 +    case masterInfo
++
++    case appearanceHeader
++    case customCorners(Bool)
++    case cornerRadius(Int32, Bool)
++    case reduceMotion(Bool)
++    case largeEmoji(Bool)
 +
 +    case chatsHeader
 +    case hideStories(Bool)
 +
 +    case messagesHeader
-+    case customCorners(Bool)
-+    case cornerRadius(Int32, Bool)
 +    case messageSeconds(Bool)
 +
-+    case demoHeader
-+    case demoBadge(Bool)
++    case backupHeader
++    case exportSettings
++    case importSettings
 +    case reset
++
++    case aboutHeader
++    case aboutVersion(String)
++    case aboutDemo(Bool)
 +
 +    var section: ItemListSectionId {
 +        switch self {
-+        case .masterHeader, .master, .masterInfo:
-+            return ExtraFeaturesSection.master.rawValue
++        case .generalHeader, .master, .masterInfo:
++            return ModSettingsSection.general.rawValue
++        case .appearanceHeader, .customCorners, .cornerRadius, .reduceMotion, .largeEmoji:
++            return ModSettingsSection.appearance.rawValue
 +        case .chatsHeader, .hideStories:
-+            return ExtraFeaturesSection.chats.rawValue
-+        case .messagesHeader, .customCorners, .cornerRadius, .messageSeconds:
-+            return ExtraFeaturesSection.messages.rawValue
-+        case .demoHeader, .demoBadge, .reset:
-+            return ExtraFeaturesSection.demo.rawValue
++            return ModSettingsSection.chats.rawValue
++        case .messagesHeader, .messageSeconds:
++            return ModSettingsSection.messages.rawValue
++        case .backupHeader, .exportSettings, .importSettings, .reset:
++            return ModSettingsSection.backup.rawValue
++        case .aboutHeader, .aboutVersion, .aboutDemo:
++            return ModSettingsSection.about.rawValue
 +        }
 +    }
 +
 +    var stableId: Int32 {
 +        switch self {
-+        case .masterHeader: return 0
++        case .generalHeader: return 0
 +        case .master: return 1
 +        case .masterInfo: return 2
-+        case .chatsHeader: return 10
-+        case .hideStories: return 11
-+        case .messagesHeader: return 20
-+        case .customCorners: return 21
-+        case .cornerRadius: return 22
-+        case .messageSeconds: return 23
-+        case .demoHeader: return 30
-+        case .demoBadge: return 31
-+        case .reset: return 32
++        case .appearanceHeader: return 10
++        case .customCorners: return 11
++        case .cornerRadius: return 12
++        case .reduceMotion: return 13
++        case .largeEmoji: return 14
++        case .chatsHeader: return 20
++        case .hideStories: return 21
++        case .messagesHeader: return 30
++        case .messageSeconds: return 31
++        case .backupHeader: return 40
++        case .exportSettings: return 41
++        case .importSettings: return 42
++        case .reset: return 43
++        case .aboutHeader: return 50
++        case .aboutVersion: return 51
++        case .aboutDemo: return 52
 +        }
 +    }
 +
-+    static func ==(lhs: ExtraFeaturesEntry, rhs: ExtraFeaturesEntry) -> Bool {
++    static func ==(lhs: ModSettingsEntry, rhs: ModSettingsEntry) -> Bool {
 +        switch (lhs, rhs) {
 +        case let (.master(a), .master(b)):
-+            return a == b
-+        case let (.hideStories(a), .hideStories(b)):
 +            return a == b
 +        case let (.customCorners(a), .customCorners(b)):
 +            return a == b
 +        case let (.cornerRadius(a, c), .cornerRadius(b, d)):
 +            return a == b && c == d
++        case let (.reduceMotion(a), .reduceMotion(b)):
++            return a == b
++        case let (.largeEmoji(a), .largeEmoji(b)):
++            return a == b
++        case let (.hideStories(a), .hideStories(b)):
++            return a == b
 +        case let (.messageSeconds(a), .messageSeconds(b)):
 +            return a == b
-+        case let (.demoBadge(a), .demoBadge(b)):
++        case let (.aboutVersion(a), .aboutVersion(b)):
++            return a == b
++        case let (.aboutDemo(a), .aboutDemo(b)):
 +            return a == b
 +        default:
 +            return lhs.stableId == rhs.stableId
 +        }
 +    }
 +
-+    static func <(lhs: ExtraFeaturesEntry, rhs: ExtraFeaturesEntry) -> Bool {
++    static func <(lhs: ModSettingsEntry, rhs: ModSettingsEntry) -> Bool {
 +        return lhs.stableId < rhs.stableId
 +    }
 +
 +    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-+        let arguments = arguments as! ExtraFeaturesArguments
++        let arguments = arguments as! ModSettingsArguments
 +        switch self {
-+        case .masterHeader:
++        case .generalHeader:
 +            return ItemListSectionHeaderItem(presentationData: presentationData, text: "ОБЩЕЕ", sectionId: self.section)
 +        case let .master(value):
 +            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Дополнительные функции", value: value, sectionId: self.section, style: .blocks, updated: { value in
 +                arguments.update { var settings = $0; settings.masterEnabled = value; return settings }
 +            })
 +        case .masterInfo:
-+            return ItemListTextItem(presentationData: presentationData, text: .plain("Настройки хранятся только на этом устройстве и не отправляются на серверы Telegram. Главный выключатель отключает всё разом, сами значения при этом сохраняются."), sectionId: self.section)
-+        case .chatsHeader:
-+            return ItemListSectionHeaderItem(presentationData: presentationData, text: "СПИСОК ЧАТОВ", sectionId: self.section)
-+        case let .hideStories(value):
-+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Скрыть ряд историй", value: value, sectionId: self.section, style: .blocks, updated: { value in
-+                arguments.update { var settings = $0; settings.hideStoriesRow = value; return settings }
-+            })
-+        case .messagesHeader:
-+            return ItemListSectionHeaderItem(presentationData: presentationData, text: "СООБЩЕНИЯ", sectionId: self.section)
++            return ItemListTextItem(presentationData: presentationData, text: .plain("Настройки хранятся только на этом устройстве и не отправляются на серверы Telegram. Главный выключатель отключает все функции разом, значения при этом сохраняются."), sectionId: self.section)
++        case .appearanceHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "ВНЕШНИЙ ВИД", sectionId: self.section)
 +        case let .customCorners(value):
 +            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Свои углы пузырей", value: value, sectionId: self.section, style: .blocks, updated: { value in
 +                arguments.update { var settings = $0; settings.customBubbleCorners = value; return settings }
@@ -205,49 +231,131 @@ index 00000000..98026817
 +                let next: Int32 = value >= 24 ? 6 : value + 6
 +                arguments.update { var settings = $0; settings.bubbleCornerRadius = next; return settings }
 +            })
++        case let .reduceMotion(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Меньше анимаций", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var settings = $0; settings.reduceMotion = value; return settings }
++            })
++        case let .largeEmoji(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Крупные эмодзи", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var settings = $0; settings.forceLargeEmoji = value; return settings }
++            })
++        case .chatsHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "ЧАТЫ", sectionId: self.section)
++        case let .hideStories(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Скрыть ряд историй", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var settings = $0; settings.hideStoriesRow = value; return settings }
++            })
++        case .messagesHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "СООБЩЕНИЯ", sectionId: self.section)
 +        case let .messageSeconds(value):
 +            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Секунды во времени сообщения", value: value, sectionId: self.section, style: .blocks, updated: { value in
 +                arguments.update { var settings = $0; settings.showMessageSeconds = value; return settings }
 +            })
-+        case .demoHeader:
-+            return ItemListSectionHeaderItem(presentationData: presentationData, text: "DEMO И СБРОС", sectionId: self.section)
-+        case let .demoBadge(value):
-+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Метка DEMO у локальных изменений", value: value, sectionId: self.section, style: .blocks, updated: { value in
-+                arguments.update { var settings = $0; settings.demoModeBadge = value; return settings }
++        case .backupHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "РЕЗЕРВНОЕ КОПИРОВАНИЕ", sectionId: self.section)
++        case .exportSettings:
++            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Экспортировать настройки в буфер", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
++                arguments.exportSettings()
++            })
++        case .importSettings:
++            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Импортировать настройки из буфера", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
++                arguments.importSettings()
 +            })
 +        case .reset:
-+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Сбросить дополнительные настройки", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
++            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Сбросить всё к значениям по умолчанию", kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
 +                arguments.reset()
++            })
++        case .aboutHeader:
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: "О ПРОГРАММЕ", sectionId: self.section)
++        case let .aboutVersion(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        case let .aboutDemo(value):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: "Помечать локальные изменения как DEMO", value: value, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.update { var settings = $0; settings.demoModeBadge = value; return settings }
 +            })
 +        }
 +    }
 +}
 +
-+private func extraFeaturesEntries(settings: ExtraFeaturesSettings) -> [ExtraFeaturesEntry] {
-+    var entries: [ExtraFeaturesEntry] = []
-+    entries.append(.masterHeader)
++private func modSettingsEntries(settings: ExtraFeaturesSettings, version: String) -> [ModSettingsEntry] {
++    var entries: [ModSettingsEntry] = []
++    entries.append(.generalHeader)
 +    entries.append(.master(settings.masterEnabled))
 +    entries.append(.masterInfo)
-+    entries.append(.chatsHeader)
-+    entries.append(.hideStories(settings.hideStoriesRow))
-+    entries.append(.messagesHeader)
++
++    entries.append(.appearanceHeader)
 +    entries.append(.customCorners(settings.customBubbleCorners))
 +    entries.append(.cornerRadius(settings.bubbleCornerRadius, settings.customBubbleCorners))
++    entries.append(.reduceMotion(settings.reduceMotion))
++    entries.append(.largeEmoji(settings.forceLargeEmoji))
++
++    entries.append(.chatsHeader)
++    entries.append(.hideStories(settings.hideStoriesRow))
++
++    entries.append(.messagesHeader)
 +    entries.append(.messageSeconds(settings.showMessageSeconds))
-+    entries.append(.demoHeader)
-+    entries.append(.demoBadge(settings.demoModeBadge))
++
++    entries.append(.backupHeader)
++    entries.append(.exportSettings)
++    entries.append(.importSettings)
 +    entries.append(.reset)
++
++    entries.append(.aboutHeader)
++    entries.append(.aboutVersion(version))
++    entries.append(.aboutDemo(settings.demoModeBadge))
 +    return entries
 +}
 +
-+public func extraFeaturesController(context: AccountContext) -> ViewController {
++/// JSON-представление настроек для экспорта/импорта через буфер обмена.
++private func encodeSettings(_ settings: ExtraFeaturesSettings) -> String? {
++    guard let data = try? JSONEncoder().encode(settings) else {
++        return nil
++    }
++    return String(data: data, encoding: .utf8)
++}
++
++private func decodeSettings(_ string: String) -> ExtraFeaturesSettings? {
++    guard let data = string.data(using: .utf8) else {
++        return nil
++    }
++    return try? JSONDecoder().decode(ExtraFeaturesSettings.self, from: data)
++}
++
++public func modSettingsController(context: AccountContext) -> ViewController {
 +    let accountManager = context.sharedContext.accountManager
-+    let arguments = ExtraFeaturesArguments(
++
++    let bundleVersion: String = {
++        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
++        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
++        return "Telegram \(version) (\(build)), сборка с MOD SETTINGS"
++    }()
++
++    let arguments = ModSettingsArguments(
 +        update: { f in
 +            let _ = updateExtraFeaturesSettingsInteractively(accountManager: accountManager, f).start()
 +        },
 +        reset: {
 +            let _ = updateExtraFeaturesSettingsInteractively(accountManager: accountManager, { _ in ExtraFeaturesSettings.defaultSettings }).start()
++        },
++        exportSettings: {
++            let _ = (accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.extraFeaturesSettings])
++            |> take(1)
++            |> deliverOnMainQueue).start(next: { sharedData in
++                let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.extraFeaturesSettings]?.get(ExtraFeaturesSettings.self) ?? ExtraFeaturesSettings.defaultSettings
++                if let encoded = encodeSettings(settings) {
++                    UIPasteboard.general.string = encoded
++                }
++            })
++        },
++        importSettings: {
++            let _ = (accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.extraFeaturesSettings])
++            |> take(1)
++            |> deliverOnMainQueue).start(next: { _ in
++                guard let raw = UIPasteboard.general.string, let decoded = decodeSettings(raw) else {
++                    return
++                }
++                let _ = updateExtraFeaturesSettingsInteractively(accountManager: accountManager, { _ in decoded }).start()
++            })
 +        }
 +    )
 +
@@ -258,18 +366,18 @@ index 00000000..98026817
 +    |> deliverOnMainQueue
 +    |> map { presentationData, sharedData -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.extraFeaturesSettings]?.get(ExtraFeaturesSettings.self) ?? ExtraFeaturesSettings.defaultSettings
-+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Доп. функции"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: extraFeaturesEntries(settings: settings), style: .blocks)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("MOD SETTINGS"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: modSettingsEntries(settings: settings, version: bundleVersion), style: .blocks)
 +        return (controllerState, (listState, arguments))
 +    }
 +
 +    return ItemListController(context: context, state: signal)
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/PresentationData.swift b/submodules/TelegramPresentationData/Sources/PresentationData.swift
-index 48fb69ed..7c12b492 100644
+index 48fb69ed..a8ee4ca3 100644
 --- a/submodules/TelegramPresentationData/Sources/PresentationData.swift
 +++ b/submodules/TelegramPresentationData/Sources/PresentationData.swift
-@@ -130,6 +130,10 @@ public final class PresentationData: Equatable {
+@@ -130,6 +130,14 @@ public final class PresentationData: Equatable {
      public func withUpdate(listsFontSize: PresentationFontSize) -> PresentationData {
          return PresentationData(strings: self.strings, theme: self.theme, autoNightModeTriggered: self.autoNightModeTriggered, chatWallpaper: self.chatWallpaper, chatFontSize: self.chatFontSize, chatBubbleCorners: self.chatBubbleCorners, listsFontSize: listsFontSize, dateTimeFormat: self.dateTimeFormat, nameDisplayOrder: self.nameDisplayOrder, nameSortOrder: self.nameSortOrder, reduceMotion: self.reduceMotion, largeEmoji: self.largeEmoji)
      }
@@ -277,10 +385,14 @@ index 48fb69ed..7c12b492 100644
 +    public func withUpdate(chatBubbleCorners: PresentationChatBubbleCorners) -> PresentationData {
 +        return PresentationData(strings: self.strings, theme: self.theme, autoNightModeTriggered: self.autoNightModeTriggered, chatWallpaper: self.chatWallpaper, chatFontSize: self.chatFontSize, chatBubbleCorners: chatBubbleCorners, listsFontSize: self.listsFontSize, dateTimeFormat: self.dateTimeFormat, nameDisplayOrder: self.nameDisplayOrder, nameSortOrder: self.nameSortOrder, reduceMotion: self.reduceMotion, largeEmoji: self.largeEmoji)
 +    }
++
++    public func withUpdate(reduceMotion: Bool, largeEmoji: Bool) -> PresentationData {
++        return PresentationData(strings: self.strings, theme: self.theme, autoNightModeTriggered: self.autoNightModeTriggered, chatWallpaper: self.chatWallpaper, chatFontSize: self.chatFontSize, chatBubbleCorners: self.chatBubbleCorners, listsFontSize: self.listsFontSize, dateTimeFormat: self.dateTimeFormat, nameDisplayOrder: self.nameDisplayOrder, nameSortOrder: self.nameSortOrder, reduceMotion: reduceMotion, largeEmoji: largeEmoji)
++    }
      
      public static func ==(lhs: PresentationData, rhs: PresentationData) -> Bool {
          return lhs.strings === rhs.strings && lhs.theme === rhs.theme && lhs.autoNightModeTriggered == rhs.autoNightModeTriggered && lhs.chatWallpaper == rhs.chatWallpaper && lhs.chatFontSize == rhs.chatFontSize && lhs.chatBubbleCorners == rhs.chatBubbleCorners && lhs.listsFontSize == rhs.listsFontSize && lhs.dateTimeFormat == rhs.dateTimeFormat && lhs.reduceMotion == rhs.reduceMotion && lhs.largeEmoji == rhs.largeEmoji
-@@ -755,7 +759,7 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
+@@ -755,7 +763,7 @@ public func chatServiceBackgroundColor(wallpaper: TelegramWallpaper, mediaBox: M
      }
  }
  
@@ -289,7 +401,7 @@ index 48fb69ed..7c12b492 100644
      return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle)
      |> mapToSignal { sharedData, systemUserInterfaceStyle -> Signal<PresentationData, NoError> in
          let themeSettings: PresentationThemeSettings
-@@ -893,6 +897,34 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
+@@ -893,6 +901,43 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
      }
  }
  
@@ -299,14 +411,23 @@ index 48fb69ed..7c12b492 100644
 +        return presentationData
 +    }
 +    let settings = extra.effective
-+    guard settings.customBubbleCorners else {
-+        return presentationData
++    var result = presentationData
++
++    if settings.customBubbleCorners {
++        let radius = max(0.0, min(28.0, CGFloat(settings.bubbleCornerRadius)))
++        var corners = result.chatBubbleCorners
++        corners.mainRadius = radius
++        corners.auxiliaryRadius = max(2.0, radius / 3.0)
++        result = result.withUpdate(chatBubbleCorners: corners)
 +    }
-+    let radius = max(0.0, min(28.0, CGFloat(settings.bubbleCornerRadius)))
-+    var corners = presentationData.chatBubbleCorners
-+    corners.mainRadius = radius
-+    corners.auxiliaryRadius = max(2.0, radius / 3.0)
-+    return presentationData.withUpdate(chatBubbleCorners: corners)
++
++    let motion = settings.reduceMotion ? true : result.reduceMotion
++    let emoji = settings.forceLargeEmoji ? true : result.largeEmoji
++    if motion != result.reduceMotion || emoji != result.largeEmoji {
++        result = result.withUpdate(reduceMotion: motion, largeEmoji: emoji)
++    }
++
++    return result
 +}
 +
 +public func updatedPresentationData(accountManager: AccountManager<TelegramAccountManagerTypes>, applicationInForeground: Signal<Bool, NoError>, systemUserInterfaceStyle: Signal<WindowUserInterfaceStyle, NoError>) -> Signal<PresentationData, NoError> {
@@ -350,7 +471,7 @@ index 939eafa5..bfdfe017 100644
      case stickers
      case premium
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
-index fc2a50f5..7536a0e3 100644
+index fc2a50f5..3ce04e8e 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
 @@ -156,6 +156,8 @@ extension PeerInfoScreenNode {
@@ -358,19 +479,19 @@ index fc2a50f5..7536a0e3 100644
          case .appearance:
              push(themeSettingsController(context: self.context))
 +        case .extraFeatures:
-+            push(extraFeaturesController(context: self.context))
++            push(modSettingsController(context: self.context))
          case .language:
              push(LocalizationListController(context: self.context))
          case .premium:
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
-index db6637da..54dba50f 100644
+index db6637da..77a051e4 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
 @@ -280,6 +280,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
          interaction.openSettings(.appearance)
      }))
      
-+    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 30, text: "Дополнительные функции", icon: PresentationResourcesSettings.appearance, action: {
++    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 30, text: "MOD SETTINGS", icon: PresentationResourcesSettings.appearance, action: {
 +        interaction.openSettings(.extraFeatures)
 +    }))
 +    
@@ -379,40 +500,54 @@ index db6637da..54dba50f 100644
      }))
 diff --git a/submodules/TelegramUIPreferences/Sources/ExtraFeaturesSettings.swift b/submodules/TelegramUIPreferences/Sources/ExtraFeaturesSettings.swift
 new file mode 100644
-index 00000000..ac07102f
+index 00000000..5e9fd17b
 --- /dev/null
 +++ b/submodules/TelegramUIPreferences/Sources/ExtraFeaturesSettings.swift
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,109 @@
 +import Foundation
 +import TelegramCore
 +import SwiftSignalKit
 +
-+/// Локальные настройки раздела «Доп. функции».
-+/// Всё хранится в shared data конкретного аккаунта и никогда не уходит на серверы Telegram.
++/// Локальные настройки раздела «MOD SETTINGS».
++/// Хранятся в shared data аккаунта на устройстве, на серверы Telegram не отправляются.
 +public struct ExtraFeaturesSettings: Codable, Equatable {
 +    public var masterEnabled: Bool
-+    public var hideStoriesRow: Bool
++
++    // Внешний вид
 +    public var customBubbleCorners: Bool
 +    public var bubbleCornerRadius: Int32
++    public var reduceMotion: Bool
++    public var forceLargeEmoji: Bool
++
++    // Чаты
++    public var hideStoriesRow: Bool
++
++    // Сообщения
 +    public var showMessageSeconds: Bool
++
++    // Служебное
 +    public var demoModeBadge: Bool
 +
 +    public static var defaultSettings: ExtraFeaturesSettings {
 +        return ExtraFeaturesSettings(
 +            masterEnabled: true,
-+            hideStoriesRow: false,
 +            customBubbleCorners: false,
 +            bubbleCornerRadius: 17,
++            reduceMotion: false,
++            forceLargeEmoji: false,
++            hideStoriesRow: false,
 +            showMessageSeconds: false,
 +            demoModeBadge: true
 +        )
 +    }
 +
-+    public init(masterEnabled: Bool, hideStoriesRow: Bool, customBubbleCorners: Bool, bubbleCornerRadius: Int32, showMessageSeconds: Bool, demoModeBadge: Bool) {
++    public init(masterEnabled: Bool, customBubbleCorners: Bool, bubbleCornerRadius: Int32, reduceMotion: Bool, forceLargeEmoji: Bool, hideStoriesRow: Bool, showMessageSeconds: Bool, demoModeBadge: Bool) {
 +        self.masterEnabled = masterEnabled
-+        self.hideStoriesRow = hideStoriesRow
 +        self.customBubbleCorners = customBubbleCorners
 +        self.bubbleCornerRadius = bubbleCornerRadius
++        self.reduceMotion = reduceMotion
++        self.forceLargeEmoji = forceLargeEmoji
++        self.hideStoriesRow = hideStoriesRow
 +        self.showMessageSeconds = showMessageSeconds
 +        self.demoModeBadge = demoModeBadge
 +    }
@@ -421,9 +556,11 @@ index 00000000..ac07102f
 +        let c = try decoder.container(keyedBy: StringCodingKey.self)
 +        let d = ExtraFeaturesSettings.defaultSettings
 +        self.masterEnabled = (try c.decodeIfPresent(Int32.self, forKey: "master")).flatMap { $0 != 0 } ?? d.masterEnabled
-+        self.hideStoriesRow = (try c.decodeIfPresent(Int32.self, forKey: "hideStories")).flatMap { $0 != 0 } ?? d.hideStoriesRow
 +        self.customBubbleCorners = (try c.decodeIfPresent(Int32.self, forKey: "customCorners")).flatMap { $0 != 0 } ?? d.customBubbleCorners
 +        self.bubbleCornerRadius = try c.decodeIfPresent(Int32.self, forKey: "cornerRadius") ?? d.bubbleCornerRadius
++        self.reduceMotion = (try c.decodeIfPresent(Int32.self, forKey: "reduceMotion")).flatMap { $0 != 0 } ?? d.reduceMotion
++        self.forceLargeEmoji = (try c.decodeIfPresent(Int32.self, forKey: "largeEmoji")).flatMap { $0 != 0 } ?? d.forceLargeEmoji
++        self.hideStoriesRow = (try c.decodeIfPresent(Int32.self, forKey: "hideStories")).flatMap { $0 != 0 } ?? d.hideStoriesRow
 +        self.showMessageSeconds = (try c.decodeIfPresent(Int32.self, forKey: "seconds")).flatMap { $0 != 0 } ?? d.showMessageSeconds
 +        self.demoModeBadge = (try c.decodeIfPresent(Int32.self, forKey: "demoBadge")).flatMap { $0 != 0 } ?? d.demoModeBadge
 +    }
@@ -431,21 +568,25 @@ index 00000000..ac07102f
 +    public func encode(to encoder: Encoder) throws {
 +        var c = encoder.container(keyedBy: StringCodingKey.self)
 +        try c.encode((self.masterEnabled ? 1 : 0) as Int32, forKey: "master")
-+        try c.encode((self.hideStoriesRow ? 1 : 0) as Int32, forKey: "hideStories")
 +        try c.encode((self.customBubbleCorners ? 1 : 0) as Int32, forKey: "customCorners")
 +        try c.encode(self.bubbleCornerRadius, forKey: "cornerRadius")
++        try c.encode((self.reduceMotion ? 1 : 0) as Int32, forKey: "reduceMotion")
++        try c.encode((self.forceLargeEmoji ? 1 : 0) as Int32, forKey: "largeEmoji")
++        try c.encode((self.hideStoriesRow ? 1 : 0) as Int32, forKey: "hideStories")
 +        try c.encode((self.showMessageSeconds ? 1 : 0) as Int32, forKey: "seconds")
 +        try c.encode((self.demoModeBadge ? 1 : 0) as Int32, forKey: "demoBadge")
 +    }
 +
-+    /// Значения с учётом мастер-выключателя: при выключенном всё читается как «по умолчанию».
++    /// Значения с учётом мастер-выключателя.
 +    public var effective: ExtraFeaturesSettings {
 +        if self.masterEnabled {
 +            return self
 +        }
 +        var result = self
-+        result.hideStoriesRow = false
 +        result.customBubbleCorners = false
++        result.reduceMotion = false
++        result.forceLargeEmoji = false
++        result.hideStoriesRow = false
 +        result.showMessageSeconds = false
 +        return result
 +    }
@@ -460,8 +601,7 @@ index 00000000..ac07102f
 +    }
 +}
 +
-+/// Синхронный доступ для кода, который не может подписаться на shared data
-+/// (форматтеры, раскладка списков). Значение обновляется из пайплайна PresentationData.
++/// Синхронный доступ для форматтеров и раскладки, которые не подписаны на shared data.
 +public enum ExtraFeaturesRuntime {
 +    private static let storage = Atomic<ExtraFeaturesSettings>(value: ExtraFeaturesSettings.defaultSettings)
 +
