@@ -1,4 +1,4 @@
-﻿name: Build VyroBypass dylib
+name: Build VyroBypass dylib
 
 on:
   workflow_dispatch:
@@ -65,6 +65,7 @@ jobs:
             -O2 \
             -install_name @executable_path/Frameworks/VyroDump.dylib \
             -framework Foundation \
+            -framework UIKit \
             -o out/VyroDump.dylib \
             bypass/Sources/VyroDump.m
           ls -la out
