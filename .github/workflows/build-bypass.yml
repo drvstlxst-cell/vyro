@@ -1,4 +1,4 @@
-name: Build VyroBypass dylib
+﻿name: Build VyroBypass dylib
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   dylib:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
